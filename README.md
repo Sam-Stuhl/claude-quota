@@ -134,8 +134,9 @@ passed, the dashboard says so instead of serving the old number.
 
 The 7-day limit split across the days of the week, so a heavy Monday cannot
 quietly spend Thursday. The week is the account's own window (it resets at a
-fixed time, Wednesday 01:00 for Sam's), cut into seven days that start at that
-clock time. Each day has a type, and each type a weight:
+fixed time, Wednesday 01:00 for Sam's). The first day runs from that reset to
+midnight, the next six run midnight to midnight, and the last ends at the next
+reset. Each day has a type, and each type a weight:
 
 | Type | Default weight | Which days |
 |---|---|---|

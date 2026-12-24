@@ -342,8 +342,10 @@ def build(conn, now: int | None = None, shifts: list | None | bool = False) -> d
     tz = classify.tz()
     start = reset - WEEK
     start_dt = datetime.fromtimestamp(start, tz)
-    bounds = [int((start_dt + timedelta(days=i)).timestamp()) for i in range(8)]
-    bounds[0], bounds[7] = start, reset
+    # Days run midnight to midnight; the week itself still opens at its reset.
+    midnights = [int(datetime.combine(start_dt.date() + timedelta(days=i), datetime.min.time(), tzinfo=tz).timestamp())
+                 for i in range(1, 7)]
+    bounds = [start, *midnights, reset]
     t = max(i for i in range(7) if bounds[i] <= now)
 
     cost, bg_cost = _costs(conn, bounds, now)
