@@ -84,6 +84,7 @@ DEFAULT_PLAN: dict = {
     "near_at": 0.8,
     "use_cedar": True,
     "overrides": {},
+    "schedule": {},
 }
 
 
@@ -100,7 +101,7 @@ def load_plan(conn) -> dict:
         try:
             saved = json.loads(row["value"])
             for k, v in saved.items():
-                if isinstance(v, dict) and isinstance(plan.get(k), dict) and k != "overrides":
+                if isinstance(v, dict) and isinstance(plan.get(k), dict) and k not in ("overrides", "schedule"):
                     plan[k].update(v)
                 else:
                     plan[k] = v
@@ -119,7 +120,7 @@ def _num(v, lo: float, hi: float, name: str) -> float:
     return x
 
 
-def merge_plan(plan: dict, change: dict) -> dict:
+def merge_plan(plan: dict, change: dict, today: date | None = None) -> dict:
     """Apply a partial change to a plan, validating every field it touches."""
     out = json.loads(json.dumps(plan))
     for k, v in change.items():
@@ -148,6 +149,8 @@ def merge_plan(plan: dict, change: dict) -> dict:
                     out["overrides"][str(d)] = t
                 else:
                     raise PlanError(f"unknown day type {t!r} (work, school, light, auto)")
+        elif k == "schedule":
+            out[k] = {d: _scheduled_day(d, e) for d, e in dict(v or {}).items()}
         elif k == "reserve_pct":
             out[k] = _num(v, 0, 50, "reserve")
         elif k == "background_share":
@@ -170,13 +173,24 @@ def merge_plan(plan: dict, change: dict) -> dict:
     if sum(out["weights"][out["week"][d]] for d in WEEKDAYS) <= 0:
         raise PlanError("every day weighs zero; nothing to split the week by")
     # Overrides for days long past are dropped so the list stays short.
-    cutoff = (date.today() - timedelta(days=14)).isoformat()
+    cutoff = ((today or date.today()) - timedelta(days=14)).isoformat()
     out["overrides"] = {d: t for d, t in out["overrides"].items() if d >= cutoff}
     return out
 
 
+def _scheduled_day(d, entry) -> dict:
+    try:
+        date.fromisoformat(str(d))
+    except ValueError as e:
+        raise PlanError(f"schedule dates are YYYY-MM-DD, not {d!r}") from e
+    if not isinstance(entry, dict) or entry.get("type") not in DAY_TYPES:
+        raise PlanError(f"schedule entry for {d} needs a type of work, school or light")
+    return {"type": entry["type"], "weight": _num(entry.get("weight"), 0.05, 5, f"weight for {d}"),
+            "label": str(entry.get("label") or TYPE_LABEL[entry["type"]])[:40]}
+
+
 def save_plan(conn, change: dict, now: int | None = None) -> dict:
-    plan = merge_plan(load_plan(conn), change)
+    plan = merge_plan(load_plan(conn), change, date.fromtimestamp(now) if now else None)
     saved = {k: v for k, v in plan.items()}
     conn.execute(
         "INSERT INTO setting (key, value, updated_at) VALUES (?, ?, ?) "
@@ -369,8 +383,12 @@ def build(conn, now: int | None = None, shifts: list | None | bool = False) -> d
     for i in range(7):
         d = datetime.fromtimestamp(bounds[i], tz).date()
         typ, src = _day_type(d, plan, by_day, last_shift)
+        label, weight = TYPE_LABEL[typ], float(weights_by_type[typ])
+        planned = plan["schedule"].get(d.isoformat())
+        if planned and src != "override":
+            typ, src, label, weight = planned["type"], "schedule", planned["label"], float(planned["weight"])
         days.append({"date": d.isoformat(), "dow": d.strftime("%a"), "type": typ, "type_source": src,
-                     "label": TYPE_LABEL[typ], "weight": float(weights_by_type[typ]),
+                     "label": label, "weight": weight,
                      "starts_at": bounds[i], "ends_at": bounds[i + 1]})
     W = sum(x["weight"] for x in days) or 1.0
     reserve = float(plan["reserve_pct"])
