@@ -148,6 +148,13 @@ The weights are measured, not guessed: from Sep 28 to Nov 10 (both machines
 shipping) a work day averaged $182 of list-price use, a school day $118 and a
 weekend day $53. A 10% reserve is never planned.
 
+**A schedule plan replaces the three types, date by date.** ATLAS reads Sam's
+real schedule from Cedar and his usage history and sets `schedule`, a map of
+date to `{type, weight, label}`, replaced whole on each write (atlas,
+`docs/specs/ATLAS Schedule Change.md`). A date it covers uses that weight; a
+date Sam overrode by hand keeps his type; any other date falls back to the
+types above. `{"schedule": {}}` clears it.
+
 **Today's limit is dynamic.** It is what is left of the planned 90% (minus
 everything used before today) split over today and the days still to come by
 weight, so a day not fully used raises the allowance for the rest of the week

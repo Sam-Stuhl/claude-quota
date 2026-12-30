@@ -127,7 +127,7 @@ def test_plan_changes_validate_and_persist(conn):
     reading(conn, at(0, 2), 0.0)
     sat = datetime.fromtimestamp(at(3), TZ).date().isoformat()
     budget.save_plan(conn, {"weights": {"light": 0.2}, "reserve_pct": 20, "overrides": {sat: "work"},
-                            "background_share": 30})
+                            "background_share": 30}, now=at(0))
     b = budget.build(conn, now=at(0, 3), shifts=None)
     assert b["plan"]["weights"]["light"] == 0.2
     assert b["plan"]["background_share"] == 0.3
@@ -137,7 +137,7 @@ def test_plan_changes_validate_and_persist(conn):
         budget.save_plan(conn, {"weights": {"holiday": 1}})
     with pytest.raises(budget.PlanError):
         budget.save_plan(conn, {"reserve_pct": 90})
-    budget.save_plan(conn, {"overrides": {sat: "auto"}})
+    budget.save_plan(conn, {"overrides": {sat: "auto"}}, now=at(0))
     assert sat not in budget.load_plan(conn)["overrides"]
 
 
@@ -320,3 +320,12 @@ def test_the_insights_projection_uses_the_same_dynamic_number(conn):
     reading(conn, at(1, 9), 1.0)
     now = at(1, 10)
     assert insights.build(conn, now=now)["today"]["budget_pct"] == budget.build(conn, now=now, shifts=None)["today"]["budget_pct"]
+
+
+def test_a_schedule_entry_sets_the_days_weight_and_label_until_sam_overrides_it():
+    plan = budget.merge_plan(budget.DEFAULT_PLAN, {"schedule": {
+        "2027-01-02": {"type": "school", "weight": 1.3, "label": "Open day"}}})
+    assert plan["schedule"]["2027-01-02"] == {"type": "school", "weight": 1.3, "label": "Open day"}
+    assert budget.merge_plan(plan, {"schedule": {}})["schedule"] == {}
+    with pytest.raises(budget.PlanError):
+        budget.merge_plan(plan, {"schedule": {"2027-01-02": {"type": "work", "weight": 9}}})
